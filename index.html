@@ -78,6 +78,9 @@ a.btn{text-decoration:none}
 #queue li.cur{border-color:var(--hot);background:#2a1640}
 #queue li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 #queue .btn{min-height:44px;padding:0 12px}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.seg .btn{padding:0 6px;justify-content:center;font-size:15px}
+.seg .btn[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#fff}
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2a1640;border:1px solid var(--hot);
   padding:12px 18px;border-radius:14px;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .3s}
 #toast.show{opacity:1}
@@ -135,6 +138,10 @@ a.btn{text-decoration:none}
         <div style="flex:1 1 180px"><select id="micSel" aria-label="Microphone"><option>Turn the mic on to list microphones</option></select></div>
       </div>
       <div class="meter"><i id="meter"></i></div>
+      <h2 style="margin-top:16px">Voice sound</h2>
+      <div class="seg" id="presets" role="group" aria-label="Voice sound preset"></div>
+      <p class="note" id="presetNote"></p>
+      <label class="chk"><input type="checkbox" id="gateChk"> Quiet the mic between lines (cuts hiss and room noise)</label>
       <div id="outWrap" style="display:none;margin-top:12px">
         <select id="outSel" aria-label="Speaker"></select>
       </div>
@@ -147,6 +154,7 @@ a.btn{text-decoration:none}
         <span>Music</span><input type="range" id="vMusic" min="0" max="1.5" step="0.01"><span id="lMusic"></span>
         <span>Voice</span><input type="range" id="vVoice" min="0" max="3" step="0.01"><span id="lVoice"></span>
         <span>Echo</span><input type="range" id="vEcho" min="0" max="1" step="0.01"><span id="lEcho"></span>
+        <span>Reverb</span><input type="range" id="vVerb" min="0" max="1" step="0.01"><span id="lVerb"></span>
       </div>
       <label class="chk"><input type="checkbox" id="reducer"> Vocal reducer (lowers the original singer)</label>
       <p class="note" id="reducerNote" hidden>The vocal reducer and lyrics timing work only with your own song files. For YouTube, pick a karaoke (instrumental) version. On iPad, set the overall loudness with the volume buttons and use Voice to balance your singing against it.</p>
@@ -187,8 +195,12 @@ function ensureCtx(){
   if (S.ctx) { if (S.ctx.state !== 'running') S.ctx.resume(); return S.ctx; }
   const ctx = S.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint:'interactive' });
   const g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
-  N.master = g(1); N.master.connect(ctx.destination);
-  N.recDest = ctx.createMediaStreamDestination(); N.master.connect(N.recDest);
+  // master bus → limiter, so loud singing never distorts the speaker
+  N.master = g(1);
+  N.lim = ctx.createDynamicsCompressor();
+  N.lim.threshold.value = -2; N.lim.knee.value = 0; N.lim.ratio.value = 20; N.lim.attack.value = 0.003; N.lim.release.value = 0.12;
+  N.master.connect(N.lim); N.lim.connect(ctx.destination);
+  N.recDest = ctx.createMediaStreamDestination(); N.lim.connect(N.recDest);
 
   // music: dry path + karaoke (vocal-reduced) path
   N.musicIn = g(1); N.musicVol = g(1); N.musicVol.connect(N.master);
@@ -204,21 +216,67 @@ function ensureCtx(){
   N.musicIn.connect(lp); lp.connect(N.kar);          // keep the bass and kick
   N.kar.connect(N.musicVol);
 
-  // voice: dry + feedback echo
-  N.micVol = g(1); N.micVol.connect(N.master);
+  // voice chain: rumble cut → de-mud → presence → air → compressor → make-up → noise filter → level
+  const bq = (type, f, q = 0.7) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+  N.micIn = g(1);
+  N.hp = bq('highpass', 90); N.mud = bq('peaking', 320, 1); N.pres = bq('peaking', 4200, 0.9); N.air = bq('highshelf', 10000);
+  N.comp = ctx.createDynamicsCompressor(); N.comp.knee.value = 6; N.comp.attack.value = 0.004; N.comp.release.value = 0.16;
+  N.makeup = g(1); N.gate = g(1);
+  N.micIn.connect(N.hp); N.hp.connect(N.mud); N.mud.connect(N.pres); N.pres.connect(N.air); N.air.connect(N.comp);
+  N.comp.connect(N.makeup); N.makeup.connect(N.gate);
+  N.gateAn = ctx.createAnalyser(); N.gateAn.fftSize = 512; N.makeup.connect(N.gateAn);
+
+  // voice: dry + feedback echo + reverb
+  N.micVol = g(1); N.micVol.connect(N.master); N.gate.connect(N.micVol);
+  N.verb = ctx.createConvolver(); N.verb.buffer = makeIR(ctx, 2.4); N.verbWet = g(0.25);
+  N.micVol.connect(N.verb); N.verb.connect(N.verbWet); N.verbWet.connect(N.master);
   N.delay = ctx.createDelay(1); N.delay.delayTime.value = 0.13;
   N.fb = g(0.35); N.echoWet = g(0.4);
   const tone = ctx.createBiquadFilter(); tone.type='lowpass'; tone.frequency.value = 3500;
   N.micVol.connect(N.delay); N.delay.connect(tone); tone.connect(N.fb); N.fb.connect(N.delay); tone.connect(N.echoWet); N.echoWet.connect(N.master);
   N.an = ctx.createAnalyser(); N.an.fftSize = 1024; N.micVol.connect(N.an);
 
+  applyPreset(store.preset || 'studio', false);
   applyMix();
   if (typeof ctx.setSinkId === 'function') listOutputs();
   return ctx;
 }
 
+// a smooth stereo "plate" reverb: decaying noise that gets darker as it fades
+function makeIR(ctx, sec){
+  const sr = ctx.sampleRate, len = Math.floor(sr * sec), pre = Math.floor(sr * 0.025);
+  const b = ctx.createBuffer(2, len, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c); let lp = 0;
+    for (let i = pre; i < len; i++) {
+      const t = (i - pre) / sr, a = Math.max(0.12, 0.85 - t * 0.5);
+      lp += a * ((Math.random() * 2 - 1) - lp);
+      d[i] = lp * Math.exp(-6.9 * t / sec);
+    }
+  }
+  return b;
+}
+
+/* ---------- voice presets ---------- */
+const PRESETS = {
+  raw:     { label:'Raw',     hp:20,  mud:0,  pres:0, air:0, thr:0,   ratio:1, makeup:0, verb:0,    echo:0 },
+  natural: { label:'Natural', hp:80,  mud:-2, pres:3, air:2, thr:-20, ratio:3, makeup:3, verb:0.15, echo:0.15 },
+  studio:  { label:'Studio',  hp:100, mud:-3, pres:5, air:4, thr:-28, ratio:5, makeup:7, verb:0.25, echo:0.2 },
+  concert: { label:'Concert', hp:110, mud:-3, pres:6, air:4, thr:-30, ratio:6, makeup:8, verb:0.5,  echo:0.35 },
+};
+function applyPreset(name, setSliders){
+  const p = PRESETS[name] || PRESETS.studio;
+  store.preset = name; save();
+  document.querySelectorAll('#presets .btn').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === name));
+  if (setSliders) { $('vVerb').value = store.verb = p.verb; $('vEcho').value = store.echo = p.echo; save(); applyMix(); }
+  if (!S.ctx) return;
+  const t = S.ctx.currentTime, set = (prm, x) => prm.setTargetAtTime(x, t, 0.05);
+  set(N.hp.frequency, p.hp); set(N.mud.gain, p.mud); set(N.pres.gain, p.pres); set(N.air.gain, p.air);
+  set(N.comp.threshold, p.thr); set(N.comp.ratio, p.ratio); set(N.makeup.gain, 10 ** (p.makeup / 20));
+}
+
 /* ---------- mixer ---------- */
-const mix = { vMusic:['music',0.9], vVoice:['voice',1.4], vEcho:['echo',0.4] };
+const mix = { vMusic:['music',0.9], vVoice:['voice',1.2], vEcho:['echo',0.2], vVerb:['verb',0.25] };
 for (const [id,[key,def]] of Object.entries(mix)) {
   const el = $(id); el.value = store[key] ?? def;
   el.addEventListener('input', () => { store[key] = +el.value; save(); applyMix(); });
@@ -226,17 +284,47 @@ for (const [id,[key,def]] of Object.entries(mix)) {
 $('reducer').checked = !!store.reducer;
 $('reducer').addEventListener('change', () => { store.reducer = $('reducer').checked; save(); applyMix(); });
 function applyMix(){
-  const m = +$('vMusic').value, v = +$('vVoice').value, e = +$('vEcho').value;
-  $('lMusic').textContent = Math.round(m*100)+'%'; $('lVoice').textContent = Math.round(v*100)+'%'; $('lEcho').textContent = Math.round(e*100)+'%';
+  const m = +$('vMusic').value, v = +$('vVoice').value, e = +$('vEcho').value, r0 = +$('vVerb').value;
+  $('lMusic').textContent = Math.round(m*100)+'%'; $('lVoice').textContent = Math.round(v*100)+'%'; $('lEcho').textContent = Math.round(e*100)+'%'; $('lVerb').textContent = Math.round(r0*100)+'%';
   if (!S.ctx) return;
   const t = S.ctx.currentTime, set = (p,x) => p.setTargetAtTime(x, t, 0.03);
   set(N.musicVol.gain, m); set(N.micVol.gain, v);
-  set(N.echoWet.gain, e); set(N.fb.gain, 0.15 + e*0.35);
+  set(N.echoWet.gain, e); set(N.fb.gain, 0.15 + e*0.35); set(N.verbWet.gain, r0 * 1.2);
   const r = $('reducer').checked;
   set(N.dry.gain, r ? 0 : 1); set(N.kar.gain, r ? 1.4 : 0);
   if (Q.ready) Q.player.setVolume(Math.round(Math.min(1, m) * 100));
 }
 applyMix();
+
+/* ---------- voice preset buttons + noise filter ---------- */
+const PRESET_NOTES = {
+  raw: 'Your mic exactly as it is, no processing.',
+  natural: 'Light polish: a little clarity, gentle levelling and a small room.',
+  studio: 'Pro vocal sound: cleaner lows, brighter presence, even volume and a plate reverb.',
+  concert: 'Big stage sound: studio polish with a large reverb and echo.',
+};
+$('presets').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<button class="btn" type="button" data-p="${k}" aria-pressed="false">${p.label}</button>`).join('');
+$('presets').addEventListener('click', e => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  applyPreset(b.dataset.p, true); $('presetNote').textContent = PRESET_NOTES[b.dataset.p];
+});
+applyPreset(store.preset || 'studio', false);
+$('presetNote').textContent = PRESET_NOTES[store.preset];
+
+$('gateChk').checked = store.gate !== false;
+$('gateChk').addEventListener('change', () => { store.gate = $('gateChk').checked; save(); });
+{
+  const gb = new Float32Array(512); let lastLoud = 0;
+  setInterval(() => {
+    if (!S.ctx || !S.micSrc) return;
+    const t = S.ctx.currentTime;
+    if (!$('gateChk').checked || store.preset === 'raw') { N.gate.gain.setTargetAtTime(1, t, 0.02); return; }
+    N.gateAn.getFloatTimeDomainData(gb);
+    let s = 0; for (const v of gb) s += v * v;
+    if (Math.sqrt(s / gb.length) > 0.012) { lastLoud = t; N.gate.gain.setTargetAtTime(1, t, 0.004); }
+    else if (t - lastLoud > 0.3) N.gate.gain.setTargetAtTime(0.1, t, 0.08);   // fade down, never fully off
+  }, 20);
+}
 
 /* ---------- transport ---------- */
 const now = () => S.playing ? S.pos + (S.ctx.currentTime - S.startAt) : S.pos;
@@ -501,7 +589,7 @@ async function startMic(deviceId){
     toast(err.name === 'NotAllowedError' ? 'Microphone blocked. Allow it in Safari: aA menu → Website Settings → Microphone.' : 'Couldn’t open the microphone: ' + err.message);
     return;
   }
-  S.micSrc = S.ctx.createMediaStreamSource(S.micStream); S.micSrc.connect(N.micVol);
+  S.micSrc = S.ctx.createMediaStreamSource(S.micStream); S.micSrc.connect(N.micIn);
   $('micBtn').textContent = 'Mic on'; $('micBtn').classList.add('on');
   const used = S.micStream.getAudioTracks()[0]?.getSettings().deviceId;
   await listMics(used, !deviceId);
