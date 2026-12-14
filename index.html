@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Karaoke">
+<meta name="theme-color" content="#0c0f1a">
+<title>Karaoke stage</title>
+<meta name="claude:search" content="A karaoke web app for iPad and Mac. Load a song and its lyrics, sing into a wired headset mic, and hear your voice mixed with the music on a speaker. Has synced scrolling lyrics, an echo effect, a vocal reducer, a mic level meter and performance recording, on a dark stage-style screen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c0f1a;--panel:#151a2b;--line:#262d47;--ink:#f3f1ea;--dim:#8b90a8;--hot:#ff3d7f;--sun:#ffd23f;--ok:#3ee0a1}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,-apple-system,sans-serif;overflow-x:clip;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:16px;padding:16px;min-height:100%;max-width:1400px;margin:0 auto}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px}
+h1{font:400 clamp(30px,4.5vw,48px)/1.05 "Bowlby One",Impact,sans-serif;margin:0;color:var(--hot);letter-spacing:.01em}
+#song{color:var(--dim);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 200px}
+/* stage */
+.stage{position:relative;background:radial-gradient(120% 80% at 50% 110%,#2a1640 0%,#0c0f1a 70%);border:1px solid var(--line);border-radius:22px;
+  min-height:clamp(320px,58vh,720px);overflow:hidden;display:flex;flex-direction:column}
+.lights{position:absolute;inset:0;pointer-events:none;background:
+  radial-gradient(40% 60% at 15% -10%,rgba(255,61,127,.28),transparent 70%),
+  radial-gradient(40% 60% at 85% -10%,rgba(255,210,63,.22),transparent 70%)}
+#lyrics{position:relative;flex:1;overflow-y:auto;padding:30vh 24px;text-align:center;scroll-behavior:smooth;scrollbar-width:none;
+  mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
+#lyrics::-webkit-scrollbar{display:none}
+.ly{font:800 clamp(22px,3.2vw,38px)/1.25 Figtree,sans-serif;color:rgba(243,241,234,.38);margin:0 0 .55em;transition:color .25s,transform .25s;cursor:pointer}
+.ly.past{color:rgba(243,241,234,.2)}
+.ly.now{color:var(--sun);transform:scale(1.06);text-shadow:0 0 28px rgba(255,210,63,.45)}
+.ly.gap{height:.6em}
+.empty{color:var(--dim);font-size:20px;max-width:30em;margin:0 auto}
+.empty b{color:var(--ink)}
+.bar{position:relative;display:flex;align-items:center;gap:12px;padding:14px 18px;background:rgba(12,15,26,.75);border-top:1px solid var(--line)}
+.time{font-variant-numeric:tabular-nums;color:var(--dim);font-size:14px;flex:none}
+input[type=range]{flex:1;accent-color:var(--hot);height:44px;width:100%}
+/* panel */
+.panel{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+.card h2{font-size:15px;font-weight:800;margin:0 0 10px;color:var(--dim)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{min-height:48px;padding:0 18px;border-radius:14px;border:1px solid var(--line);background:#1e2540;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.btn:hover{border-color:#3a4370}
+.btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.btn.big{background:var(--hot);border-color:var(--hot);color:#fff;font-size:18px;min-width:120px;justify-content:center}
+.btn.on{background:var(--ok);border-color:var(--ok);color:#06231a}
+.btn.rec.on{background:#ff4b3e;border-color:#ff4b3e;color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+label.file{position:relative;overflow:hidden}
+label.file input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+select{min-height:48px;width:100%;border-radius:12px;border:1px solid var(--line);background:#0f1322;padding:0 12px;font-size:16px}
+.mix{display:grid;grid-template-columns:5.5em minmax(0,1fr) 3em;align-items:center;gap:4px 10px}
+.mix span:last-child{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums;font-size:14px}
+.meter{height:10px;border-radius:6px;background:#0f1322;overflow:hidden;margin-top:10px}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--sun) 70%,var(--hot));transition:width .06s}
+.note{font-size:14px;color:var(--dim);margin:8px 0 0}
+.note b{color:var(--ink)}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.chk input{width:22px;height:22px;accent-color:var(--hot)}
+#recOut{margin-top:10px;display:none}
+#recOut audio{width:100%;margin-bottom:8px}
+#recOut a{color:var(--sun);font-weight:700}
+[hidden]{display:none!important}
+#ytBox{position:relative;flex:1;display:flex;background:#000}
+#ytBox iframe,#yt{flex:1;width:100%;height:100%;border:0}
+input.txt{min-height:48px;flex:1 1 200px;border-radius:12px;border:1px solid var(--line);background:#0f1322;padding:0 12px;font-size:16px}
+a.btn{text-decoration:none}
+#queue{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto}
+#queue li{display:flex;align-items:center;gap:8px;padding:4px 4px 4px 12px;border-radius:12px;background:#0f1322;border:1px solid var(--line)}
+#queue li.cur{border-color:var(--hot);background:#2a1640}
+#queue li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#queue .btn{min-height:44px;padding:0 12px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2a1640;border:1px solid var(--hot);
+  padding:12px 18px;border-radius:14px;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .3s}
+#toast.show{opacity:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Karaoke stage</h1>
+    <div id="song">No song loaded</div>
+  </header>
+
+  <section class="stage">
+    <div class="lights"></div>
+    <div id="lyrics">
+      <p class="empty">Paste a <b>YouTube karaoke link</b> and tap <b>Add</b> — the video plays here with your voice mixed in. You can also tap <b>Open song</b> for your own audio file (with its <b>.lrc</b> or <b>.txt</b> lyrics), or <b>Demo song</b> to try it out.</p>
+    </div>
+    <div id="ytBox" hidden><div id="yt"></div></div>
+    <div class="bar">
+      <span class="time" id="tNow">0:00</span>
+      <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Song position">
+      <span class="time" id="tEnd">0:00</span>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="card">
+      <h2>YouTube</h2>
+      <form id="ytForm" class="row" novalidate>
+        <input class="txt" id="ytUrl" type="text" autocapitalize="off" spellcheck="false" inputmode="url" autocomplete="off" placeholder="Paste a YouTube link" aria-label="YouTube link">
+        <button class="btn big" type="submit">Add</button>
+      </form>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="pasteBtn" type="button">Paste link</button>
+        <input class="txt" id="ytQ" type="search" placeholder="Song name" aria-label="Song to find on YouTube">
+        <a class="btn" id="ytFind" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=karaoke">Find on YouTube</a>
+      </div>
+      <ol id="queue"></ol>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <button class="btn big" id="play" disabled>Play</button>
+        <button class="btn" id="restart" disabled>Restart</button>
+        <label class="btn file">Open song<input type="file" id="file" multiple accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,.lrc,.txt,text/plain"></label>
+        <button class="btn" id="demo">Demo song</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Microphone</h2>
+      <div class="row">
+        <button class="btn" id="micBtn">Turn mic on</button>
+        <div style="flex:1 1 180px"><select id="micSel" aria-label="Microphone"><option>Turn the mic on to list microphones</option></select></div>
+      </div>
+      <div class="meter"><i id="meter"></i></div>
+      <div id="outWrap" style="display:none;margin-top:12px">
+        <select id="outSel" aria-label="Speaker"></select>
+      </div>
+      <p class="note" id="outNote">Speaker: open <b>Control Center</b>, tap the AirPlay icon on the music tile and choose your Bluetooth speaker.</p>
+    </div>
+
+    <div class="card">
+      <h2>Mixer</h2>
+      <div class="mix">
+        <span>Music</span><input type="range" id="vMusic" min="0" max="1.5" step="0.01"><span id="lMusic"></span>
+        <span>Voice</span><input type="range" id="vVoice" min="0" max="3" step="0.01"><span id="lVoice"></span>
+        <span>Echo</span><input type="range" id="vEcho" min="0" max="1" step="0.01"><span id="lEcho"></span>
+      </div>
+      <label class="chk"><input type="checkbox" id="reducer"> Vocal reducer (lowers the original singer)</label>
+      <p class="note" id="reducerNote" hidden>The vocal reducer and lyrics timing work only with your own song files. For YouTube, pick a karaoke (instrumental) version. On iPad, set the overall loudness with the volume buttons and use Voice to balance your singing against it.</p>
+      <div class="row" style="margin-top:4px">
+        <span style="color:var(--dim);font-size:14px;flex-basis:100%">Lyrics timing (if words show too early or late)</span>
+        <button class="btn" id="offMinus" aria-label="Lyrics earlier">−0.25s</button>
+        <span id="offLbl" style="font-variant-numeric:tabular-nums">0.00s</span>
+        <button class="btn" id="offPlus" aria-label="Lyrics later">+0.25s</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Record</h2>
+      <button class="btn rec" id="recBtn">Start recording</button>
+      <div id="recOut"><audio controls id="recAudio"></audio><a id="recLink" download>Save recording</a></div>
+    </div>
+  </aside>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = (() => { try { return JSON.parse(localStorage.getItem('karaoke') || '{}'); } catch { return {}; } })();
+const save = () => { try { localStorage.setItem('karaoke', JSON.stringify(store)); } catch {} };
+const fmt = s => { s = Math.max(0, s|0); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); };
+let toastT;
+const toast = msg => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3500); };
+
+const S = { ctx:null, buf:null, src:null, startAt:0, pos:0, playing:false, lines:[], synced:false, cur:-1,
+            offset: store.offset || 0, micStream:null, micSrc:null, rec:null, chunks:[], wake:null };
+const N = {};
+S.mode = 'file';
+const Q = { list: Array.isArray(store.queue) ? store.queue : [], idx: -1, player: null, ready: false, api: null };
+
+/* ---------- audio graph ---------- */
+function ensureCtx(){
+  if (S.ctx) { if (S.ctx.state !== 'running') S.ctx.resume(); return S.ctx; }
+  const ctx = S.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint:'interactive' });
+  const g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
+  N.master = g(1); N.master.connect(ctx.destination);
+  N.recDest = ctx.createMediaStreamDestination(); N.master.connect(N.recDest);
+
+  // music: dry path + karaoke (vocal-reduced) path
+  N.musicIn = g(1); N.musicVol = g(1); N.musicVol.connect(N.master);
+  N.dry = g(1); N.kar = g(0);
+  N.musicIn.connect(N.dry); N.dry.connect(N.musicVol);
+  const split = ctx.createChannelSplitter(2);
+  const gl = g(1), gr = g(-1);
+  const diff = g(1); diff.channelCount = 1; diff.channelCountMode = 'explicit';
+  N.musicIn.connect(split); split.connect(gl,0); split.connect(gr,1); gl.connect(diff); gr.connect(diff);
+  const hp = ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value = 160;
+  const lp = ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value = 160;
+  diff.connect(hp); hp.connect(N.kar);
+  N.musicIn.connect(lp); lp.connect(N.kar);          // keep the bass and kick
+  N.kar.connect(N.musicVol);
+
+  // voice: dry + feedback echo
+  N.micVol = g(1); N.micVol.connect(N.master);
+  N.delay = ctx.createDelay(1); N.delay.delayTime.value = 0.13;
+  N.fb = g(0.35); N.echoWet = g(0.4);
+  const tone = ctx.createBiquadFilter(); tone.type='lowpass'; tone.frequency.value = 3500;
+  N.micVol.connect(N.delay); N.delay.connect(tone); tone.connect(N.fb); N.fb.connect(N.delay); tone.connect(N.echoWet); N.echoWet.connect(N.master);
+  N.an = ctx.createAnalyser(); N.an.fftSize = 1024; N.micVol.connect(N.an);
+
+  applyMix();
+  if (typeof ctx.setSinkId === 'function') listOutputs();
+  return ctx;
+}
+
+/* ---------- mixer ---------- */
+const mix = { vMusic:['music',0.9], vVoice:['voice',1.4], vEcho:['echo',0.4] };
+for (const [id,[key,def]] of Object.entries(mix)) {
+  const el = $(id); el.value = store[key] ?? def;
+  el.addEventListener('input', () => { store[key] = +el.value; save(); applyMix(); });
+}
+$('reducer').checked = !!store.reducer;
+$('reducer').addEventListener('change', () => { store.reducer = $('reducer').checked; save(); applyMix(); });
+function applyMix(){
+  const m = +$('vMusic').value, v = +$('vVoice').value, e = +$('vEcho').value;
+  $('lMusic').textContent = Math.round(m*100)+'%'; $('lVoice').textContent = Math.round(v*100)+'%'; $('lEcho').textContent = Math.round(e*100)+'%';
+  if (!S.ctx) return;
+  const t = S.ctx.currentTime, set = (p,x) => p.setTargetAtTime(x, t, 0.03);
+  set(N.musicVol.gain, m); set(N.micVol.gain, v);
+  set(N.echoWet.gain, e); set(N.fb.gain, 0.15 + e*0.35);
+  const r = $('reducer').checked;
+  set(N.dry.gain, r ? 0 : 1); set(N.kar.gain, r ? 1.4 : 0);
+  if (Q.ready) Q.player.setVolume(Math.round(Math.min(1, m) * 100));
+}
+applyMix();
+
+/* ---------- transport ---------- */
+const now = () => S.playing ? S.pos + (S.ctx.currentTime - S.startAt) : S.pos;
+function startSrc(){
+  const src = S.src = S.ctx.createBufferSource();
+  src.buffer = S.buf; src.connect(N.musicIn);
+  src.onended = () => { if (S.src === src && S.playing && now() >= S.buf.duration - 0.1) { stopSrc(); S.pos = 0; setPlay(false); } };
+  S.startAt = S.ctx.currentTime; src.start(0, S.pos);
+}
+function stopSrc(){ if (S.src) { const s = S.src; S.src = null; try { s.stop(); } catch {} } }
+function setPlay(p){
+  S.playing = p; $('play').textContent = p ? 'Pause' : 'Play';
+  if (p && navigator.wakeLock) navigator.wakeLock.request('screen').then(w => S.wake = w).catch(()=>{});
+  if (!p && S.wake) { S.wake.release().catch(()=>{}); S.wake = null; }
+}
+$('play').addEventListener('click', () => {
+  if (S.mode === 'yt') { if (!Q.ready) return; ensureCtx(); Q.player.getPlayerState() === 1 ? Q.player.pauseVideo() : Q.player.playVideo(); return; }
+  if (!S.buf) return; ensureCtx();
+  if (S.playing) { S.pos = now(); stopSrc(); setPlay(false); }
+  else { if (S.pos >= S.buf.duration - 0.1) S.pos = 0; startSrc(); setPlay(true); }
+});
+$('restart').addEventListener('click', () => { if (S.mode === 'yt') { if (Q.ready) { Q.player.seekTo(0, true); Q.player.playVideo(); } return; } if (!S.buf) return; ensureCtx(); stopSrc(); S.pos = 0; S.cur = -1; startSrc(); setPlay(true); });
+$('seek').addEventListener('input', () => {
+  if (S.mode === 'yt') { if (Q.ready) Q.player.seekTo(+$('seek').value, true); return; }
+  if (!S.buf) return; S.pos = +$('seek').value; S.cur = -1;
+  if (S.playing) { stopSrc(); startSrc(); }
+});
+
+/* ---------- loading songs & lyrics ---------- */
+$('file').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  const audio = files.find(f => f.type.startsWith('audio/') || /\.(mp3|m4a|wav|aac|ogg|flac|mp4)$/i.test(f.name));
+  const lyr = files.find(f => /\.(lrc|txt)$/i.test(f.name) || f.type === 'text/plain');
+  ensureCtx();
+  if (audio) {
+    $('song').textContent = 'Loading ' + audio.name + '…';
+    try { await loadBuffer(await audio.arrayBuffer(), audio.name.replace(/\.[^.]+$/, '')); }
+    catch { $('song').textContent = 'No song loaded'; toast("Couldn't read that audio file. Try an MP3, M4A or WAV."); return; }
+    if (!lyr) setLyrics('');
+  }
+  if (lyr) setLyrics(await lyr.text());
+});
+async function loadBuffer(ab, name){
+  const buf = await new Promise((ok, bad) => { const p = S.ctx.decodeAudioData(ab, ok, bad); if (p && p.catch) p.catch(bad); });
+  useMode('file'); stopSrc(); setPlay(false);
+  S.buf = buf; S.pos = 0; S.cur = -1;
+  $('seek').max = buf.duration; $('seek').value = 0; $('tEnd').textContent = fmt(buf.duration);
+  $('song').textContent = name; $('play').disabled = $('restart').disabled = false;
+}
+const TAG = /\[(\d+):(\d+(?:[.:]\d+)?)\]/g;
+function setLyrics(text){
+  const lines = [];
+  let synced = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const stamps = [...raw.matchAll(TAG)];
+    const words = raw.replace(TAG, '').trim();
+    if (stamps.length) { synced = true; for (const m of stamps) lines.push({ t: +m[1]*60 + parseFloat(m[2].replace(':','.')), text: words }); }
+    else if (!/^\[[a-z]+:.*\]$/i.test(raw.trim())) lines.push({ t: null, text: words });
+  }
+  S.synced = synced;
+  S.lines = synced ? lines.filter(l => l.t !== null).sort((a,b) => a.t - b.t) : lines;
+  S.cur = -1;
+  const box = $('lyrics'); box.textContent = '';
+  if (!S.lines.some(l => l.text)) {
+    const p = document.createElement('p'); p.className = 'empty';
+    p.textContent = S.buf ? 'No lyrics loaded. Open the song again and select its .lrc or .txt file with it to see lyrics here.' : '';
+    box.append(p); box.scrollTop = 0; return;
+  }
+  S.lines.forEach((l, i) => {
+    const d = document.createElement('div');
+    d.className = l.text ? 'ly' : 'ly gap'; d.textContent = l.text; d.dataset.i = i;
+    box.append(d);
+  });
+  box.scrollTop = 0;
+  if (!synced) toast('Plain lyrics: tap a line to highlight where you are.');
+}
+$('lyrics').addEventListener('click', e => {
+  const d = e.target.closest('.ly'); if (!d) return;
+  const i = +d.dataset.i;
+  if (S.synced && S.buf) { S.pos = Math.max(0, S.lines[i].t - S.offset); S.cur = -1; if (S.playing) { stopSrc(); startSrc(); } }
+  else highlight(i);
+});
+function highlight(i){
+  if (i === S.cur) return; S.cur = i;
+  const els = $('lyrics').querySelectorAll('.ly');
+  els.forEach((el, k) => { el.classList.toggle('now', k === i); el.classList.toggle('past', k < i); });
+  const el = els[i];
+  if (el) { const box = $('lyrics'); box.scrollTo({ top: el.offsetTop - box.clientHeight/2 + el.offsetHeight/2 }); }
+}
+const showOff = () => $('offLbl').textContent = (S.offset >= 0 ? '+' : '') + S.offset.toFixed(2) + 's';
+showOff();
+for (const [id, d] of [['offMinus', -0.25], ['offPlus', 0.25]]) $(id).addEventListener('click', () => { S.offset = Math.round((S.offset + d)*100)/100; store.offset = S.offset; save(); showOff(); S.cur = -1; });
+
+/* ---------- demo song (synthesized here) ---------- */
+$('demo').addEventListener('click', async () => {
+  ensureCtx();
+  $('song').textContent = 'Building demo…';
+  const sr = 44100, bars = 16, beat = 0.5, dur = bars*4*beat + 1;
+  const oc = new OfflineAudioContext(2, Math.ceil(sr*dur), sr);
+  const out = oc.createGain(); out.gain.value = 0.5; out.connect(oc.destination);
+  const chords = [[60,64,67],[55,59,62],[57,60,64],[53,57,60]]; // C G Am F
+  const hz = m => 440 * 2 ** ((m - 69) / 12);
+  for (let b = 0; b < bars; b++) {
+    const t0 = b*4*beat, ch = chords[b % 4];
+    ch.forEach((m, k) => {                                  // pad
+      const o = oc.createOscillator(), f = oc.createBiquadFilter(), g = oc.createGain(), p = oc.createStereoPanner();
+      o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = (k-1)*6;
+      f.type = 'lowpass'; f.frequency.value = 1400; p.pan.value = (k-1)*0.5;
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.06, t0+0.15); g.gain.setValueAtTime(0.06, t0+4*beat-0.1); g.gain.linearRampToValueAtTime(0, t0+4*beat);
+      o.connect(f); f.connect(g); g.connect(p); p.connect(out); o.start(t0); o.stop(t0+4*beat);
+    });
+    for (let q = 0; q < 4; q++) {
+      const t = t0 + q*beat;
+      const o = oc.createOscillator(), g = oc.createGain();   // bass
+      o.type = 'triangle'; o.frequency.value = hz(ch[0] - 24 + (q === 3 ? 7 : 0));
+      g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t+beat*0.9);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t+beat);
+      const k = oc.createOscillator(), kg = oc.createGain();  // kick
+      k.frequency.setValueAtTime(130, t); k.frequency.exponentialRampToValueAtTime(40, t+0.12);
+      kg.gain.setValueAtTime(q % 2 ? 0.25 : 0.5, t); kg.gain.exponentialRampToValueAtTime(0.001, t+0.18);
+      k.connect(kg); kg.connect(out); k.start(t); k.stop(t+0.2);
+    }
+  }
+  const rendered = await oc.startRendering();
+  useMode('file'); stopSrc(); setPlay(false);
+  S.buf = rendered; S.pos = 0;
+  $('seek').max = rendered.duration; $('tEnd').textContent = fmt(rendered.duration);
+  $('song').textContent = 'Demo song'; $('play').disabled = $('restart').disabled = false;
+  setLyrics(`[00:00.00]
+[00:02.00]♪ intro ♪
+[00:04.00]Plug the headset in, the lights go low
+[00:08.00]Turn the speaker up and steal the show
+[00:12.00]Every note I miss, I sing it twice
+[00:16.00]Living room's a stage tonight
+[00:20.00]Sing it loud, sing it clear
+[00:24.00]Everybody gather near
+[00:28.00]One more chorus, one more line
+[00:31.00]This microphone is mine`);
+});
+
+/* ---------- YouTube ---------- */
+const saveQ = () => { store.queue = Q.list; save(); };
+function ytId(s){
+  s = s.trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  const m = s.match(/https?:\/\/\S+|(?:www\.|m\.|music\.)?youtu\S+/i);   // a link inside shared text
+  if (!m) return null;
+  try {
+    const u = new URL(/^https?:/i.test(m[0]) ? m[0] : 'https://' + m[0]);
+    if (/(^|\.)youtu\.be$/i.test(u.hostname)) return u.pathname.slice(1, 12) || null;
+    if (!/(^|\.)youtube(-nocookie)?\.com$/i.test(u.hostname)) return null;
+    const v = u.searchParams.get('v'); if (v) return v.slice(0, 11);
+    const p = u.pathname.match(/\/(?:embed|shorts|live|v)\/([\w-]{11})/); return p ? p[1] : null;
+  } catch { return null; }
+}
+function loadApi(){
+  if (Q.api) return Q.api;
+  return Q.api = new Promise((ok, bad) => {
+    if (window.YT && YT.Player) return ok();
+    window.onYouTubeIframeAPIReady = ok;
+    const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { Q.api = null; bad(); };
+    document.head.append(s);
+  });
+}
+function useMode(m){
+  if (m === S.mode) return;
+  if (m === 'yt') { if (S.playing) { S.pos = now(); stopSrc(); } setPlay(false); }
+  else if (Q.ready) Q.player.pauseVideo();
+  S.mode = m;
+  $('ytBox').hidden = m !== 'yt'; $('lyrics').hidden = m === 'yt';
+  $('reducer').disabled = m === 'yt'; $('reducerNote').hidden = m !== 'yt';
+  if (m === 'file') renderQueue();
+}
+async function playYt(i){
+  const item = Q.list[i]; if (!item) return;
+  ensureCtx();
+  Q.idx = i; useMode('yt'); renderQueue();
+  $('song').textContent = item.title;
+  if (Q.ready) { Q.player.loadVideoById(item.id); return; }
+  if (Q.player) return;                                  // still starting; onReady loads the current one
+  try { await loadApi(); } catch { toast('Couldn’t reach YouTube. Check the internet connection.'); Q.api = null; return; }
+  if (Q.player) return;
+  Q.player = new YT.Player('yt', {
+    videoId: item.id,
+    playerVars: { playsinline: 1, autoplay: 1, rel: 0, modestbranding: 1 },
+    events: {
+      onReady: e => {
+        Q.ready = true; applyMix();
+        const cur = Q.list[Q.idx];
+        if (cur && cur.id !== item.id) e.target.loadVideoById(cur.id); else e.target.playVideo();
+      },
+      onStateChange: e => {
+        if (S.mode !== 'yt') return;
+        const it = Q.list[Q.idx];
+        if (e.data === YT.PlayerState.PLAYING) {
+          setPlay(true); $('play').disabled = $('restart').disabled = false;
+          const title = Q.player.getVideoData?.().title;
+          if (it && title && it.title !== title) { it.title = title; saveQ(); renderQueue(); }
+          $('song').textContent = it ? it.title : 'YouTube';
+        } else if (e.data === YT.PlayerState.PAUSED) setPlay(false);
+        else if (e.data === YT.PlayerState.ENDED) { setPlay(false); if (Q.idx < Q.list.length - 1) playYt(Q.idx + 1); }
+      },
+      onError: e => {
+        toast(e.data === 101 || e.data === 150 ? 'This video’s owner doesn’t allow it to play outside YouTube. Try another karaoke version of the song.'
+                                               : 'YouTube couldn’t play that video.');
+        if (Q.idx < Q.list.length - 1) setTimeout(() => playYt(Q.idx + 1), 3000);
+      }
+    }
+  });
+}
+function renderQueue(){
+  const ol = $('queue'); ol.textContent = '';
+  Q.list.forEach((it, i) => {
+    const li = document.createElement('li');
+    if (S.mode === 'yt' && i === Q.idx) li.className = 'cur';
+    const t = document.createElement('span'); t.textContent = it.title;
+    const p = document.createElement('button'); p.className = 'btn'; p.type = 'button'; p.textContent = 'Sing'; p.dataset.play = i;
+    const x = document.createElement('button'); x.className = 'btn'; x.type = 'button'; x.textContent = '✕'; x.dataset.del = i; x.setAttribute('aria-label', 'Remove ' + it.title);
+    li.append(t, p, x); ol.append(li);
+  });
+}
+$('queue').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.play) playYt(+b.dataset.play);
+  if (b.dataset.del) {
+    const i = +b.dataset.del; Q.list.splice(i, 1);
+    if (i < Q.idx) Q.idx--; else if (i === Q.idx) Q.idx = -1;
+    saveQ(); renderQueue();
+  }
+});
+function addLink(text){
+  const id = ytId(text || '');
+  if (!id) { toast('That doesn’t look like a YouTube link. Copy it from YouTube with Share → Copy link.'); return; }
+  $('ytUrl').value = '';
+  let i = Q.list.findIndex(x => x.id === id);
+  if (i < 0) { Q.list.push({ id, title: 'YouTube video ' + id }); i = Q.list.length - 1; saveQ(); }
+  const busy = S.mode === 'yt' && Q.ready && [1, 3].includes(Q.player.getPlayerState());
+  if (busy && i !== Q.idx) { renderQueue(); toast('Added to the queue — it plays after this song.'); }
+  else playYt(i);
+}
+$('ytForm').addEventListener('submit', e => { e.preventDefault(); addLink($('ytUrl').value); });
+$('pasteBtn').addEventListener('click', async () => {
+  try { addLink(await navigator.clipboard.readText()); }
+  catch { $('ytUrl').focus(); toast('Press and hold the link box, then choose Paste.'); }
+});
+const findHref = () => $('ytFind').href = 'https://www.youtube.com/results?search_query=' + encodeURIComponent(($('ytQ').value.trim() + ' karaoke').trim());
+$('ytQ').addEventListener('input', findHref);
+$('ytQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); findHref(); $('ytFind').click(); } });
+renderQueue();
+
+/* ---------- microphone ---------- */
+async function startMic(deviceId){
+  ensureCtx();
+  if (!navigator.mediaDevices?.getUserMedia) { toast('This browser can’t use the microphone here. Open the page in Safari over https.'); return; }
+  stopMic();
+  try {
+    S.micStream = await navigator.mediaDevices.getUserMedia({ audio: {
+      deviceId: deviceId ? { exact: deviceId } : undefined,
+      echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1 } });
+  } catch (err) {
+    toast(err.name === 'NotAllowedError' ? 'Microphone blocked. Allow it in Safari: aA menu → Website Settings → Microphone.' : 'Couldn’t open the microphone: ' + err.message);
+    return;
+  }
+  S.micSrc = S.ctx.createMediaStreamSource(S.micStream); S.micSrc.connect(N.micVol);
+  $('micBtn').textContent = 'Mic on'; $('micBtn').classList.add('on');
+  const used = S.micStream.getAudioTracks()[0]?.getSettings().deviceId;
+  await listMics(used, !deviceId);
+}
+function stopMic(){
+  if (S.micSrc) { S.micSrc.disconnect(); S.micSrc = null; }
+  if (S.micStream) { S.micStream.getTracks().forEach(t => t.stop()); S.micStream = null; }
+  $('micBtn').textContent = 'Turn mic on'; $('micBtn').classList.remove('on');
+}
+async function listMics(current, autoPick){
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const sel = $('micSel'); sel.textContent = '';
+  devs.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || 'Microphone ' + (i+1); sel.append(o); });
+  const wanted = devs.find(d => d.deviceId === store.mic) ||
+                 devs.find(d => /headset|headphone|wired|usb|external|earpods|line/i.test(d.label));
+  if (autoPick && wanted && wanted.deviceId !== current) { sel.value = wanted.deviceId; return startMic(wanted.deviceId); }
+  if (current) sel.value = current;
+}
+$('micBtn').addEventListener('click', () => S.micStream ? stopMic() : startMic(store.mic));
+$('micSel').addEventListener('change', () => { store.mic = $('micSel').value; save(); startMic(store.mic); });
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (S.micStream) listMics(S.micStream.getAudioTracks()[0]?.getSettings().deviceId, false); });
+
+/* ---------- speaker choice (only where the browser allows it, e.g. Chrome on Mac) ---------- */
+async function listOutputs(){
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+  if (!devs.length) return;
+  const sel = $('outSel'); sel.textContent = '';
+  devs.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || 'Speaker ' + (i+1); sel.append(o); });
+  $('outWrap').style.display = ''; $('outNote').textContent = 'Speaker: pick your Bluetooth speaker above.';
+  if (store.out && devs.some(d => d.deviceId === store.out)) { sel.value = store.out; S.ctx.setSinkId(store.out).catch(()=>{}); }
+}
+$('outSel').addEventListener('change', () => { store.out = $('outSel').value; save(); S.ctx.setSinkId(store.out).catch(e => toast('Couldn’t switch speaker: ' + e.message)); });
+
+/* ---------- recording ---------- */
+$('recBtn').addEventListener('click', () => {
+  ensureCtx();
+  if (S.rec) { S.rec.stop(); return; }
+  if (!window.MediaRecorder) { toast('Recording isn’t supported in this browser.'); return; }
+  const type = ['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  S.chunks = [];
+  const r = S.rec = new MediaRecorder(N.recDest.stream, type ? { mimeType:type } : undefined);
+  r.ondataavailable = e => e.data.size && S.chunks.push(e.data);
+  r.onstop = () => {
+    const blob = new Blob(S.chunks, { type: r.mimeType || type });
+    const url = URL.createObjectURL(blob);
+    $('recAudio').src = url; $('recLink').href = url;
+    $('recLink').download = 'karaoke-' + new Date().toLocaleString('sv').replace(/[: ]/g,'-') + (/mp4/.test(blob.type) ? '.m4a' : '.webm');
+    $('recOut').style.display = 'block';
+    S.rec = null; $('recBtn').textContent = 'Start recording'; $('recBtn').classList.remove('on');
+  };
+  r.start(1000);
+  $('recBtn').textContent = 'Stop recording'; $('recBtn').classList.add('on');
+});
+
+/* ---------- animation loop: time, seek bar, lyrics, meter ---------- */
+const tbuf = new Float32Array(1024);
+function tick(){
+  if (S.mode === 'yt') {
+    if (Q.ready && Q.player.getDuration) {
+      const t = Q.player.getCurrentTime() || 0, d = Q.player.getDuration() || 0;
+      $('tNow').textContent = fmt(t); $('tEnd').textContent = fmt(d);
+      $('seek').max = d || 1; if (document.activeElement !== $('seek')) $('seek').value = t;
+    }
+  } else if (S.buf) {
+    const t = Math.min(now(), S.buf.duration);
+    $('tNow').textContent = fmt(t);
+    if (document.activeElement !== $('seek')) $('seek').value = t;
+    if (S.synced && S.lines.length) {
+      const lt = t + S.offset; let i = -1;
+      for (let k = 0; k < S.lines.length; k++) { if (S.lines[k].t <= lt) i = k; else break; }
+      highlight(i);
+    }
+  }
+  if (S.micSrc && N.an) {
+    N.an.getFloatTimeDomainData(tbuf);
+    let s = 0; for (const v of tbuf) s += v*v;
+    $('meter').style.width = Math.min(100, Math.sqrt(s/tbuf.length) * 350) + '%';
+  } else $('meter').style.width = '0';
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ctx && S.ctx.state !== 'running') S.ctx.resume(); });
+}
+</script>
+</body>
+</html>
